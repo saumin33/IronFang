@@ -6,26 +6,24 @@
 #  |________/(______/__|  |__| |____/\_____>______>___|__(______/__|__\\_____>
 #
 # This file can be a nice home for your Battlesnake logic and helper functions.
-#
-# To get you started we've included code to prevent your Battlesnake from moving backwards.
 # For more info see docs.battlesnake.com
 
 import random
+import time
 import typing
 
 
 # info is called when you create your Battlesnake on play.battlesnake.com
 # and controls your Battlesnake's appearance
-# TIP: If you open your Battlesnake URL in a browser you should see this data
 def info() -> typing.Dict:
     print("INFO")
 
     return {
         "apiversion": "1",
-        "author": "",  # TODO: Your Battlesnake Username
-        "color": "#888888",  # TODO: Choose color
-        "head": "default",  # TODO: Choose head
-        "tail": "default",  # TODO: Choose tail
+        "author": "saumin33",
+        "color": "#FF3434",
+        "head": "smart-caterpillar",
+        "tail": "mystic-moon",
     }
 
 
@@ -39,56 +37,53 @@ def end(game_state: typing.Dict):
     print("GAME OVER\n")
 
 
+# Load the model once, when the server starts. If loading fails, print why and
+# fall back to simple safe-move logic so the snake still plays.
+try:
+    from model_logic import choose_move
+    print("Model loaded")
+except Exception as e:
+    choose_move = None
+    print("MODEL FAILED TO LOAD:", repr(e))
+
+
+def fallback_move(game_state: typing.Dict) -> str:
+    # Pick a random move that doesn't hit a wall or a snake's body
+    head = game_state["you"]["body"][0]
+    w, h = game_state["board"]["width"], game_state["board"]["height"]
+    blocked = set()
+    for s in game_state["board"]["snakes"]:
+        for p in s["body"][:-1]:
+            blocked.add((p["x"], p["y"]))
+    options = {"up": (0, 1), "down": (0, -1), "left": (-1, 0), "right": (1, 0)}
+    safe = []
+    for name, (dx, dy) in options.items():
+        x, y = head["x"] + dx, head["y"] + dy
+        if 0 <= x < w and 0 <= y < h and (x, y) not in blocked:
+            safe.append(name)
+    return random.choice(safe) if safe else "down"
+
+
 # move is called on every turn and returns your next move
 # Valid moves are "up", "down", "left", or "right"
-# See https://docs.battlesnake.com/api/example-move for available data
 def move(game_state: typing.Dict) -> typing.Dict:
+    t0 = time.time()
+    next_move = None
 
-    is_move_safe = {"up": True, "down": True, "left": True, "right": True}
+    # Ask the model first
+    if choose_move is not None:
+        try:
+            next_move = choose_move(game_state)
+        except Exception as e:
+            print(f"MOVE {game_state['turn']}: model error {repr(e)}")
 
-    # We've included code to prevent your Battlesnake from moving backwards
-    my_head = game_state["you"]["body"][0]  # Coordinates of your head
-    my_neck = game_state["you"]["body"][1]  # Coordinates of your "neck"
+    # If the model isn't available or crashed, use the fallback
+    if next_move is None:
+        next_move = fallback_move(game_state)
 
-    if my_neck["x"] < my_head["x"]:  # Neck is left of head, don't move left
-        is_move_safe["left"] = False
-
-    elif my_neck["x"] > my_head["x"]:  # Neck is right of head, don't move right
-        is_move_safe["right"] = False
-
-    elif my_neck["y"] < my_head["y"]:  # Neck is below head, don't move down
-        is_move_safe["down"] = False
-
-    elif my_neck["y"] > my_head["y"]:  # Neck is above head, don't move up
-        is_move_safe["up"] = False
-
-    # TODO: Step 1 - Prevent your Battlesnake from moving out of bounds
-    # board_width = game_state['board']['width']
-    # board_height = game_state['board']['height']
-
-    # TODO: Step 2 - Prevent your Battlesnake from colliding with itself
-    # my_body = game_state['you']['body']
-
-    # TODO: Step 3 - Prevent your Battlesnake from colliding with other Battlesnakes
-    # opponents = game_state['board']['snakes']
-
-    # Are there any safe moves left?
-    safe_moves = []
-    for move, isSafe in is_move_safe.items():
-        if isSafe:
-            safe_moves.append(move)
-
-    if len(safe_moves) == 0:
-        print(f"MOVE {game_state['turn']}: No safe moves detected! Moving down")
-        return {"move": "down"}
-
-    # Choose a random move from the safe ones
-    next_move = random.choice(safe_moves)
-
-    # TODO: Step 4 - Move towards food instead of random, to regain health and survive longer
-    # food = game_state['board']['food']
-
-    print(f"MOVE {game_state['turn']}: {next_move}")
+    ms = (time.time() - t0) * 1000
+    print(f"MOVE {game_state['turn']}: {next_move} "
+          f"(model={choose_move is not None}, {ms:.0f} ms)")
     return {"move": next_move}
 
 
