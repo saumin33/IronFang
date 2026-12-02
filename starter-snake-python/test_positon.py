@@ -1,4 +1,4 @@
-from model_logic import choose_move
+from main import choose_move
 
 def snake(sid, name, health, cells):
     return {"id": sid, "name": name, "health": health,

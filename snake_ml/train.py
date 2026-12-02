@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import torch
 import torch.nn as nn, torch.nn.functional as F
@@ -24,6 +25,14 @@ Xtr, ytr = torch.tensor(X[~is_val], dtype=torch.float32, device=device), torch.t
 Xva, yva = torch.tensor(X[is_val], dtype=torch.float32, device=device), torch.tensor(y[is_val], dtype=torch.int64, device=device)
 print(f"train : {len(ytr)} examples, validation: {len(yva)} examples"
       f"({len(games)-n_val} / {n_val} games validation)")
+
+if os.path.exists("data/Xd.npy"):
+    REPEAT = 15     # give your own-game DAgger examples enough weight alongside the base data
+    Xd = torch.tensor(np.load("data/Xd.npy"), dtype=torch.float32, device=device)
+    yd = torch.tensor(np.load("data/yd.npy"), dtype=torch.int64, device=device)
+    Xtr = torch.cat([Xtr] + [Xd] * REPEAT)
+    ytr = torch.cat([ytr] + [yd] * REPEAT)
+    print("added DAgger examples:", len(yd), "x", REPEAT)
 
 #STEP 3: DATA AUGMENTATION
 # ROTATING AND MIRRORING THE BATTLESNAKE BOARD IS STILL A VALID BOARD, AND THE CORRESPONDING MOVE LABELS CAN BE ADJUSTED ACCORDINGLY.
@@ -93,20 +102,16 @@ model = PolicyNet().to(device)
 # STEP 5: TRAINING SETTINGS
 # ---------------------------------------------------------------------
 EPOCHS, BS = 30, 256   # EPOCHS = passes through the data; BS = examples per batch
-# AdamW is the optimizer: it decides how to nudge the weights each step.
-# lr is the step size; weight_decay gently discourages huge weights (less overfitting).
 opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
-# The scheduler gradually shrinks the learning rate over training (cosine curve),
-# so early steps are big and later steps are fine-tuning.
 sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=EPOCHS)
 
 def evaluate():
     """Test the model on the held-out validation games.
     Returns (loss, accuracy). Accuracy = how often its top pick matches
     the winner's move."""
-    model.eval()                     # switch to evaluation mode
-    with torch.no_grad():            # no learning here, so skip gradient tracking
-        logits = model(Xva)          # 4 scores per validation board
+    model.eval()
+    with torch.no_grad():
+        logits = model(Xva)
         loss = F.cross_entropy(logits, yva).item()
         acc = (logits.argmax(1) == yva).float().mean().item()
     return loss, acc
@@ -116,28 +121,23 @@ def evaluate():
 # ---------------------------------------------------------------------
 best_acc = 0.0
 for ep in range(EPOCHS):
-    model.train()                              # switch to training mode
-    perm = torch.randperm(len(ytr))            # shuffle example order each epoch
+    model.train()
+    perm = torch.randperm(len(ytr))
     total = 0.0
-    for i in range(0, len(perm), BS):          # go through the data in batches
+    for i in range(0, len(perm), BS):
         idx = perm[i:i + BS]
-        # Take a batch and apply a random flip/rotation to it
         xb, yb = augment(Xtr[idx].to(device), ytr[idx].to(device))
-        # Loss = how wrong the model's move scores are. label_smoothing makes
-        # it slightly less over-confident, which helps with small data.
         loss = F.cross_entropy(model(xb), yb, label_smoothing=0.05)
-        opt.zero_grad()      # clear the old gradients
-        loss.backward()      # work out how each weight affected the loss
-        opt.step()           # nudge the weights to reduce the loss
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
         total += loss.item() * len(idx)
-    sched.step()             # shrink the learning rate a little
+    sched.step()
 
-    # After each epoch, check performance on the held-out games
     vl, va = evaluate()
     print(f"epoch {ep+1:2d}  train loss {total/len(ytr):.3f}  "
           f"val loss {vl:.3f}  val acc {va:.3f}")
 
-    # Keep the best version so far (judged on validation accuracy)
     if va > best_acc:
         best_acc = va
         torch.save(model.state_dict(), "models/policy.pt")

@@ -29,11 +29,12 @@ class PolicyNet(nn.Module):
     def forward(self, x):
         return self.head(self.blocks(self.stem(x)))
 
-model = PolicyNet()                     # use c=32, blocks=3 here if you trained that size
-model.load_state_dict(torch.load(os.path.join(os.path.dirname(__file__), "policy.pt"),
-                                 map_location="cpu"))
+model = PolicyNet(c=int(os.environ.get("NET_C", "32")),
+                  blocks=int(os.environ.get("NET_BLOCKS", "3")))
+model.load_state_dict(torch.load(
+    os.path.join(os.path.dirname(__file__), os.environ.get("POLICY", "policy.pt")),
+    map_location="cpu"))
 model.eval()
-
 
 def encode_live(state):
     """Build the same 9-layer board as build_dataset.py, but from the LIVE

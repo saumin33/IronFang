@@ -1,4 +1,4 @@
-import asyncio, json, os, websockets
+import argparse, asyncio, json, os, websockets  
 
 async def fetch_game(game_id):
     url = f"wss://arena.battlesnake.com/api/games/{game_id}/events"
@@ -11,11 +11,11 @@ async def fetch_game(game_id):
             pass
     return msgs
 
-async def main():
-    os.makedirs("raw", exist_ok=True)
-    ids = [l.strip().rstrip("/").split("/")[-1] for l in open("ids.txt") if l.strip()]
+async def main(ids_path, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    ids = [l.strip().rstrip("/").split("/")[-1] for l in open(ids_path) if l.strip()]
     for gid in ids:
-        path = f"raw/{gid}.json"
+        path = os.path.join(out_dir, f"{gid}.json")
         if os.path.exists(path):
             continue
         try:
@@ -29,4 +29,9 @@ async def main():
             print(gid, "failed:", e)
         await asyncio.sleep(1)
 
-asyncio.run(main())
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ids", default="ids.txt", help="Path to game IDs file")
+    parser.add_argument("--out", default="raw", help="Output directory for downloaded game JSON files")
+    args = parser.parse_args()
+    asyncio.run(main(args.ids, args.out))
